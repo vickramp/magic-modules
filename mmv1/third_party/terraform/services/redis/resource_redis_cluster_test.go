@@ -88,6 +88,47 @@ func TestAccRedisCluster_createClusterWithZoneDistribution(t *testing.T) {
 	})
 }
 
+// Validate zones distribution for the cluster.
+func TestAccRedisCluster_createClusterWithZones(t *testing.T) {
+	t.Parallel()
+
+	name := fmt.Sprintf("tf-test-%d", acctest.RandInt(t))
+
+	acctest.VcrTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccTestPreCheck(t) },
+		ProtoV5ProviderFactories: acctest.ProtoV5ProviderFactories(t),
+		CheckDestroy:             testAccCheckRedisClusterDestroyProducer(t),
+		Steps: []resource.TestStep{
+			{
+				Config: createOrUpdateRedisCluster(&ClusterParams{
+					name:                 name,
+					replicaCount:         0,
+					shardCount:           3,
+					zoneDistributionMode: "MULTI_ZONE",
+					zones:                []string{"us-central1-a", "us-central1-b", "us-central1-c"},
+				}),
+			},
+			{
+				ResourceName:            "google_redis_cluster.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"psc_configs"},
+			},
+			{
+				// clean up the resource
+				Config: createOrUpdateRedisCluster(&ClusterParams{
+					name:                      name,
+					replicaCount:              0,
+					shardCount:                3,
+					deletionProtectionEnabled: false,
+					zoneDistributionMode:      "MULTI_ZONE",
+					zones:                     []string{"us-central1-a", "us-central1-b", "us-central1-c"},
+				}),
+			},
+		},
+	})
+}
+
 // Validate that replica count is updated for the cluster
 func TestAccRedisCluster_updateReplicaCount(t *testing.T) {
 	t.Parallel()
@@ -876,6 +917,7 @@ type ClusterParams struct {
 	redisConfigs              map[string]string
 	zoneDistributionMode      string
 	zone                      string
+	zones                     []string
 	maintenanceDay            string
 	maintenanceHours          int
 	maintenanceMinutes        int
@@ -1164,12 +1206,25 @@ func createRedisClusterResourceConfig(params *ClusterParams, isSecondaryCluster 
 
 	zoneDistributionConfigBlock := ``
 	if params.zoneDistributionMode != "" {
+		var zoneField string
+		if params.zone != "" {
+			zoneField = fmt.Sprintf(`zone = "%s"`, params.zone)
+		}
+		var zonesField string
+		if len(params.zones) > 0 {
+			var formattedZones []string
+			for _, z := range params.zones {
+				formattedZones = append(formattedZones, fmt.Sprintf(`"%s"`, z))
+			}
+			zonesField = fmt.Sprintf(`zones = [%s]`, strings.Join(formattedZones, ", "))
+		}
 		zoneDistributionConfigBlock = fmt.Sprintf(`
 		zone_distribution_config {
 			mode = "%s"
-			zone = "%s"
+			%s
+			%s
 		}
-		`, params.zoneDistributionMode, params.zone)
+		`, params.zoneDistributionMode, zoneField, zonesField)
 	}
 
 	maintenancePolicyBlock := ``
