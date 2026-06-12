@@ -521,6 +521,15 @@ properties:
         enum_values:
           - MULTI_ZONE
           - SINGLE_ZONE
+      - name: zones
+        type: Array
+        description: |
+          Optional. Specify the zones of a multi-zone instance/cluster where resources are allocated.
+          Must contain exactly 3 zones. Not applicable for SINGLE_ZONE.
+        immutable: true
+        default_from_api: true
+        item_type:
+          type: String
   - name: deletionProtectionEnabled
     type: Boolean
     description: 'Optional. If set to true deletion of the instance will fail. '

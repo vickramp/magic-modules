@@ -65,6 +65,47 @@ func TestAccMemorystoreInstance_updateReplicaCount(t *testing.T) {
 	})
 }
 
+// Validate zones distribution for the instance.
+func TestAccMemorystoreInstance_createInstanceWithZones(t *testing.T) {
+	t.Parallel()
+
+	name := fmt.Sprintf("tf-test-%d", acctest.RandInt(t))
+
+	acctest.VcrTest(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccTestPreCheck(t) },
+		ProtoV5ProviderFactories: acctest.ProtoV5ProviderFactories(t),
+		CheckDestroy:             testAccCheckMemorystoreInstanceDestroyProducer(t),
+		Steps: []resource.TestStep{
+			{
+				Config: createOrUpdateMemorystoreInstance(&InstanceParams{
+					name:                 name,
+					replicaCount:         0,
+					shardCount:           3,
+					zoneDistributionMode: "MULTI_ZONE",
+					zones:                []string{"us-west2-a", "us-west2-b", "us-west2-c"},
+				}),
+			},
+			{
+				ResourceName:            "google_memorystore_instance.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"endpoints", "desired_psc_auto_connections", "psc_auto_connections"},
+			},
+			{
+				// clean up the resource
+				Config: createOrUpdateMemorystoreInstance(&InstanceParams{
+					name:                      name,
+					replicaCount:              0,
+					shardCount:                3,
+					preventDestroy:            false,
+					zoneDistributionMode:      "MULTI_ZONE",
+					zones:                     []string{"us-west2-a", "us-west2-b", "us-west2-c"},
+				}),
+			},
+		},
+	})
+}
+
 func TestAccMemorystoreInstance_automatedBackupConfig(t *testing.T) {
 	t.Parallel()
 
@@ -1068,6 +1109,7 @@ type InstanceParams struct {
 	engineConfigs             map[string]string
 	zoneDistributionMode      string
 	zone                      string
+	zones                     []string
 	deletionProtectionEnabled bool
 	persistenceMode           string
 	maintenanceDay            string
@@ -1363,12 +1405,25 @@ func createOrUpdateMemorystoreInstance(params *InstanceParams) string {
 
 	zoneDistributionConfigBlock := ``
 	if params.zoneDistributionMode != "" {
+		var zoneField string
+		if params.zone != "" {
+			zoneField = fmt.Sprintf(`zone = "%s"`, params.zone)
+		}
+		var zonesField string
+		if len(params.zones) > 0 {
+			var formattedZones []string
+			for _, z := range params.zones {
+				formattedZones = append(formattedZones, fmt.Sprintf(`"%s"`, z))
+			}
+			zonesField = fmt.Sprintf(`zones = [%s]`, strings.Join(formattedZones, ", "))
+		}
 		zoneDistributionConfigBlock = fmt.Sprintf(`
 		zone_distribution_config {
 			mode = "%s"
-			zone = "%s"
+			%s
+			%s
 		}
-		`, params.zoneDistributionMode, params.zone)
+		`, params.zoneDistributionMode, zoneField, zonesField)
 	}
 	maintenancePolicyBlock := ``
 	if params.maintenanceDay != "" {
